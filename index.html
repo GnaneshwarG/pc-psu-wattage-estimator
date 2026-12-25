@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PC PSU Wattage &amp; Headroom Estimator</title>
+  <meta name="description" content="Estimate total system power draw, ATX 3.0 transient spike headroom, and recommended PSU capacity for desktop PC builds.">
+  <style>
+    :root { --bg:#0b0f19; --card:#111827; --border:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --accent:#38bdf8; --ok:#34d399; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .wrap { max-width:860px; margin:40px auto; padding:0 20px; }
+    h1 { font-size:1.85rem; margin:0 0 6px; letter-spacing:-0.02em; }
+    .sub { color:var(--muted); margin:0 0 24px; font-size:0.95rem; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:22px; margin-bottom:20px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+    label { display:block; font-size:0.82rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); margin-bottom:6px; font-weight:600; }
+    select { width:100%; background:#060911; color:var(--text); border:1px solid #334155; border-radius:8px; padding:10px 12px; font-size:0.95rem; }
+    .results { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-top:22px; }
+    .res { background:#060911; border:1px solid var(--border); border-radius:10px; padding:16px; }
+    .res-label { font-size:0.78rem; color:var(--muted); text-transform:uppercase; }
+    .res-val { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:1.7rem; font-weight:700; color:var(--accent); margin-top:4px; }
+    .res-sub { font-size:0.85rem; color:var(--ok); margin-top:4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>PC PSU Wattage &amp; Headroom Estimator</h1>
+    <p class="sub">Calculate sustained system load, transient power excursion headroom, and optimal 80+ efficiency capacity.</p>
+
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label for="cpu">CPU Power Tier (Max Turbo Power)</label>
+          <select id="cpu" onchange="estimate()">
+            <option value="65">Entry / Efficiency CPU (65 W TDP)</option>
+            <option value="125" selected>Mid-Range Gaming CPU (105–125 W)</option>
+            <option value="180">Enthusiast 8–12 Core CPU (170–180 W)</option>
+            <option value="253">Flagship Unlocked CPU (250 W+ PL2)</option>
+          </select>
+        </div>
+        <div>
+          <label for="gpu">Graphics Card Tier (TBP)</label>
+          <select id="gpu" onchange="estimate()">
+            <option value="0">Integrated Graphics Only (0 W)</option>
+            <option value="130">Entry Discrete GPU (115–130 W)</option>
+            <option value="220" selected>Mainstream GPU (200–220 W)</option>
+            <option value="320">High-End GPU (285–320 W)</option>
+            <option value="450">Flagship 4K GPU (450 W+)</option>
+          </select>
+        </div>
+        <div>
+          <label for="storage">RAM &amp; Storage Drives</label>
+          <select id="storage" onchange="estimate()">
+            <option value="25">2x DIMM + 1x NVMe SSD (25 W)</option>
+            <option value="45" selected>2x DIMM + 2x NVMe + 1x HDD (45 W)</option>
+            <option value="70">4x DIMM + Multiple NVMe/SATA Drives (70 W)</option>
+          </select>
+        </div>
+        <div>
+          <label for="cooling">Motherboard, Fans &amp; Cooling</label>
+          <select id="cooling" onchange="estimate()">
+            <option value="35">Air Cooler + 3 Case Fans (35 W)</option>
+            <option value="55" selected>240/360mm AIO Liquid Cooler + RGB Fans (55 W)</option>
+          </select>
+        </div>
+        <div>
+          <label for="headroom">Safety &amp; Transient Headroom</label>
+          <select id="headroom" onchange="estimate()">
+            <option value="1.25">Standard 25% Headroom</option>
+            <option value="1.35" selected>35% Headroom (Recommended for Modern GPUs)</option>
+            <option value="1.50">50% Headroom (Peak Efficiency + Future Upgrade)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="results">
+        <div class="res">
+          <div class="res-label">Estimated Peak Load</div>
+          <div class="res-val" id="loadOut">-- W</div>
+          <div class="res-sub">Combined component draw</div>
+        </div>
+        <div class="res">
+          <div class="res-label">Recommended PSU</div>
+          <div class="res-val" id="psuOut">-- W</div>
+          <div class="res-sub" id="loadPct">Typical load: --%</div>
+        </div>
+        <div class="res">
+          <div class="res-label">Standard Recommendation</div>
+          <div class="res-val" id="stdOut" style="font-size:1.3rem;">ATX 3.1</div>
+          <div class="res-sub" id="railNote">Native 12V-2x6 / PCIe 5.1</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tiers = [450, 550, 650, 750, 850, 1000, 1200, 1500];
+    function estimate() {
+      const cpu = +document.getElementById("cpu").value;
+      const gpu = +document.getElementById("gpu").value;
+      const storage = +document.getElementById("storage").value;
+      const cooling = +document.getElementById("cooling").value;
+      const mult = +document.getElementById("headroom").value;
+
+      const peak = cpu + gpu + storage + cooling;
+      const target = peak * mult;
+      const psu = tiers.find(w => w >= target) || 1500;
+      const pct = Math.round((peak / psu) * 100);
+
+      document.getElementById("loadOut").textContent = peak + " W";
+      document.getElementById("psuOut").textContent = psu + " W";
+      document.getElementById("loadPct").textContent = "Load at peak: " + pct + "% (Sweet spot: 45–65%)";
+      document.getElementById("stdOut").textContent = gpu >= 320 ? "ATX 3.1 (12V-2x6)" : "ATX 3.0 / 3.1";
+      document.getElementById("railNote").textContent = gpu >= 320 ? "200% power excursion rated" : "80+ Gold or higher";
+    }
+    estimate();
+  </script>
+</body>
+</html>
